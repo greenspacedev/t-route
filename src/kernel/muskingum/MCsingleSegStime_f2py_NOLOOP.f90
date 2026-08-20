@@ -166,6 +166,15 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
                 aerror = 0.01_prec
                 goto 110
             endif
+
+            !* Search abandoned. Publishing h returns it as next step's depthp,
+            !* re-seeding the same failing search, so hold the previous depth.
+            !* Both intervals, in order: interval 2 forms X from interval 1's C1..C4.
+            h = max(depthp, mindepth)
+            call secant2_h(z, bw, bfd, twcc, s0, n, ncc, dt, dx, &
+                qdp, ql, qup, quc, h, 1, Qj_0, C1, C2, C3, C4, X)
+            call secant2_h(z, bw, bfd, twcc, s0, n, ncc, dt, dx, &
+                qdp, ql, qup, quc, h, 2, Qj, C1, C2, C3, C4, X)
                     !print*, "Musk Cunge WARNING: Failure to converge"
                     !print*, 'RouteLink index:', idx + linkls_s(my_id+1) - 1
                     !print*, "id,err,iters,tries",PC*ncc))/(WP+WPC))) * &
