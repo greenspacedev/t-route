@@ -31,6 +31,7 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
 
     integer :: iter
     integer :: maxiter, tries
+    logical :: converged
     real(prec) :: mindepth, aerror, rerror
     real(prec) :: R, twl, h_1, h, h_0, Qj, Qj_0
 
@@ -133,7 +134,11 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
         end do !*do while (rerror .gt. 0.01 .and. ....
 111    continue
 
-        if(iter .ge. maxiter) then
+        !* iter alone is not failure: the loop can meet its tolerance on the
+        !* same pass that takes iter to maxiter.
+        converged = (rerror .le. 0.01_prec) .or. (aerror .lt. mindepth)
+
+        if(.not. converged .and. iter .ge. maxiter) then
             tries = tries + 1
 
             if(tries .le. 4) then  ! expand the search space
