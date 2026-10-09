@@ -192,19 +192,22 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
         R = (h*(bw + twl) / 2.0_prec) / (bw + 2.0_prec*(((twl - bw) / 2.0_prec)**2.0_prec + h**2.0_prec)**0.5_prec)
         velc = (1.0_prec/n) * (R **(2.0_prec/3.0_prec)) * sqrt(s0)  !*average velocity in m/s
         depthc = h
+
+        ! *************************************************************
+        ! call courant subroutine here
+        ! *************************************************************
+        !* Only on this branch: on the no-flow branch h is the unused initial
+        !* guess, and the courant call overwrote the ck = cn = 0 set there.
+        call courant(h, bfd, bw, twcc, ncc, s0, n, z, dx, dt, ck, cn)
     else   !*no flow to route
         qdc = 0.0_prec
         cn = 0.0_prec
         ck = 0.0_prec
+        X = 0.0_prec  !* intent(out): was never assigned on this branch
         !qdc = -444.4
         velc = 0.0_prec
         depthc = 0.0_prec
     end if !*if(ql .gt. 0.0 .or. ...
-
-    ! *************************************************************
-    ! call courant subroutine here
-    ! *************************************************************
-    call courant(h, bfd, bw, twcc, ncc, s0, n, z, dx, dt, ck, cn)
     !print*, "deep down", depthc
 
 end subroutine muskingcungenwm
@@ -382,14 +385,20 @@ subroutine courant(h, bfd, bw, twcc, ncc, s0, n, z, dx, dt, ck, cn)
     call hydraulic_geometry(h, bfd, bw, twcc, z, &
         twl, R, AREA, AREAC, WP, WPC, h_lt_bf, h_gt_bf)
 
-    ck = max(0.0_prec,((sqrt(s0)/n) &
-        * ((5.0_prec/3.0_prec)*R**(2.0_prec/3.0_prec) &
-        - ((2.0_prec/3.0_prec)*R**(5.0_prec/3.0_prec) &
-        * (2.0_prec*sqrt(1.0_prec + z*z)/(bw+2.0_prec*h_lt_bf*z)))) &
-        * AREA &
-        + ((sqrt(s0)/(ncc))*(5.0_prec/3.0_prec) &
-        * (h_gt_bf)**(2.0_prec/3.0_prec))*AREAC) &
-        / (AREA+AREAC))
+    !* At h = 0 the area-weighted mean below is 0/0; MAX(0, NaN) is
+    !* processor dependent (gfortran returns 0, others may return NaN).
+    if ((AREA + AREAC) .gt. 0.0_prec) then
+        ck = max(0.0_prec,((sqrt(s0)/n) &
+            * ((5.0_prec/3.0_prec)*R**(2.0_prec/3.0_prec) &
+            - ((2.0_prec/3.0_prec)*R**(5.0_prec/3.0_prec) &
+            * (2.0_prec*sqrt(1.0_prec + z*z)/(bw+2.0_prec*h_lt_bf*z)))) &
+            * AREA &
+            + ((sqrt(s0)/(ncc))*(5.0_prec/3.0_prec) &
+            * (h_gt_bf)**(2.0_prec/3.0_prec))*AREAC) &
+            / (AREA+AREAC))
+    else
+        ck = 0.0_prec
+    endif
 
     cn = ck * (dt/dx)
 
