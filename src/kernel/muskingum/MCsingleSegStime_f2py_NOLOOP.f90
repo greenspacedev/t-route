@@ -71,8 +71,11 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
     h     = (depthc * 1.33_prec) + mindepth !1.50 of  depthc
     h_0   = (depthc * 0.67_prec)            !0.50 of depthc
 
+    !* Decide from the inputs only. qdc is intent(out): its value on entry is
+    !* undefined (the bind(c) caller passes 0.0; a Fortran caller may pass the
+    !* previous call's result, or nothing at all once the compiler drops the store).
     if(ql .gt. 0.0_prec .or. qup .gt. 0.0_prec .or. quc .gt. 0.0_prec &
-        .or. qdp .gt. 0.0_prec .or. qdc .gt. 0.0_prec) then  !only solve if there's water to flux
+        .or. qdp .gt. 0.0_prec) then  !only solve if there's water to flux
 110 continue
 
         !* Qj_0 = 0 is the reference's (MUSKINGCUNGE.f90 label 110), lost in the
