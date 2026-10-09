@@ -145,6 +145,12 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
                 h     =  h * 1.33_prec
                 h_0   =  h_0 * 0.67_prec
                 maxiter = maxiter + 25 !and increase the number of allowable iterations
+                !* Restart the error measures with the search. Left at the values the
+                !* failed pass ended on (rerror = aerror = 0 after a stall), they can
+                !* already meet the loop test, so the loop body is skipped and the
+                !* expanded guess is published with the C1..C4 just zeroed at label 110.
+                rerror = 1.0_prec
+                aerror = 0.01_prec
                 goto 110
             endif
                     !print*, "Musk Cunge WARNING: Failure to converge"
