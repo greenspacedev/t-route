@@ -271,7 +271,10 @@ class NudgingDA(AbstractDA):
         streamflow_da_parameters = data_assimilation_parameters.get('streamflow_da', None)
         
         if streamflow_da_parameters.get('streamflow_nudging', False):
-            self._usgs_df = _create_usgs_df(data_assimilation_parameters, streamflow_da_parameters, run_parameters, network, da_run)
+            # observations from da_from_feather are set per loop by the caller; only
+            # reread when they come from timeslice files
+            if data_assimilation_parameters.get("usgs_timeslices_folder", None):
+                self._usgs_df = _create_usgs_df(data_assimilation_parameters, streamflow_da_parameters, run_parameters, network, da_run)
             if ('canada_timeslice_files' in da_run) & (not network.canadian_gage_df.empty):
                 self._canada_df = _create_canada_df(data_assimilation_parameters, streamflow_da_parameters, run_parameters, network, da_run)
             else:
