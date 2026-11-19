@@ -196,16 +196,21 @@ def main_v04(argv):
 
     streamflow_da = compute_parameters.get("data_assimilation_parameters",{}).get("streamflow_da",{})
     usgs_da_file = streamflow_da.get("da_from_feather", None)
+    feather_usgs_df = None  # full-run observations; sliced to each loop's t0 below
     if usgs_da_file:
         feather_file = Path(usgs_da_file)
         if not feather_file.exists():
             print(f"Warning: feather file {usgs_da_file} does not exist.")
         else:
             try:
-                data_assimilation._usgs_df = pd.read_feather(feather_file)
-                streamflow_da["streamflow_nudging"] = True
+                feather_usgs_df = pd.read_feather(feather_file)
             except Exception as e:
                 print(f"Error reading feather file {usgs_da_file}: {e}")
+            if feather_usgs_df is not None:
+                # column labels are the 5-min observation times; fail loudly if not
+                feather_usgs_df.columns = pd.to_datetime(feather_usgs_df.columns)
+                data_assimilation._usgs_df = feather_usgs_df
+                streamflow_da["streamflow_nudging"] = True
 
 
     for run_set_iterator, run in enumerate(run_sets):
@@ -302,6 +307,11 @@ def main_v04(argv):
             # update forcing data
             network.assemble_forcings(run_sets[run_set_iterator + 1],)
             
+            # feather DA: the kernel reads observation columns by position from t0,
+            # so give the next loop the columns from its own t0 on
+            if feather_usgs_df is not None:
+                data_assimilation._usgs_df = feather_usgs_df.loc[:, feather_usgs_df.columns >= network.t0]
+
             # get reservoir DA initial parameters for next loop iteration
             data_assimilation.update_for_next_loop(
                 network,
