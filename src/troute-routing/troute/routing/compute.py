@@ -660,6 +660,9 @@ def compute_nhd_routing_v02(
             LOG.info("starting Parallel JIT calculation")
 
         start_para_time = time.time()
+        # select the kernel's columns once: param_df.loc[segs, columns] inside the cluster
+        # loop copies whole columns (all reaches) for every cluster
+        param_df_cols = param_df[["dt", "bw", "tw", "twcc", "dx", "n", "ncc", "cs", "s0", "alt"]]
         # if 1 == 1:
         with Parallel(n_jobs=cpu_pool, backend="loky") as parallel:
             results_subn = defaultdict(list)
@@ -710,10 +713,7 @@ def compute_nhd_routing_v02(
                         lake_segs = []
                         waterbodies_df_sub = pd.DataFrame()
 
-                    param_df_sub = param_df.loc[
-                        common_segs,
-                        ["dt", "bw", "tw", "twcc", "dx", "n", "ncc", "cs", "s0", "alt"],
-                    ].sort_index()
+                    param_df_sub = param_df_cols.loc[common_segs].sort_index()
                     
                     param_df_sub_super = param_df_sub.reindex(
                         param_df_sub.index.tolist() + lake_segs
