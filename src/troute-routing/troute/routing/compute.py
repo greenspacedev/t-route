@@ -549,6 +549,12 @@ def compute_nhd_routing_v02(
     da_decay_coefficient = da_parameter_dict.get("da_decay_coefficient", 0)
     param_df["dt"] = dt
     param_df = param_df.astype("float32")
+
+    # qlats' ids come from the forcing files as int32 while param_df's are int64. With
+    # unequal types, every per-subnetwork qlats.loc below converts and re-hashes all ids
+    # (~150 ms for CONUS, thousands of times a loop). Same rows, same order, one cast.
+    if qlats.index.dtype != param_df.index.dtype:
+        qlats = qlats.set_axis(qlats.index.astype(param_df.index.dtype), copy=False)
     
     start_time = time.time()
     compute_func = _compute_func_map[compute_func_name]
