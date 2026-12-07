@@ -2172,7 +2172,7 @@ def write_flowveldepth_netcdf(stream_output_directory, file_name,
         # ============ DIMENSIONS ===================
         _ = ncfile.createDimension('feature_id', len(flow))
         _ = ncfile.createDimension('time', len(timestamps))
-        max_str_len = max(len(str(x)) for x in flow.index.get_level_values('Type'))
+        max_str_len = max(len(str(x)) for x in flow.index.get_level_values('Type').unique())
         _ = ncfile.createDimension('type_strlen', max_str_len)
         #_ = ncfile.createDimension('gage', gage)
         #_ = ncfile.createDimension('nudge_timestep', nudge_timesteps)  # Add dimension for nudge time steps
@@ -2227,7 +2227,7 @@ def write_flowveldepth_netcdf(stream_output_directory, file_name,
             datatype=f'S{max_str_len}',
             dimensions=("feature_id",),
         )
-        TYPE[:] = np.array(flow.index.get_level_values('Type').astype(str).tolist(), dtype=f'S{max_str_len}')
+        TYPE[:] = flow.index.get_level_values('Type').to_numpy().astype(f'S{max_str_len}')
         ncfile['type'].setncatts(
             {
                 'long_name': 'Type',
@@ -2466,14 +2466,18 @@ def write_flowveldepth(
         columns=ind
     )
     
-    empty_ids = list(set(flowveldepth.index) - set(nudge_df.index))
-    empty_df = pd.DataFrame(
-        index=empty_ids, 
-        columns=nudge_df.columns,
-        dtype=float
-    ).fillna(-9999.0)
+    if nudge_df.index.is_unique:
+        # same table: gaged rows kept as they are, every other reach filled with -9999
+        nudge_df = nudge_df.reindex(flowveldepth.index, fill_value=-9999.0)
+    else:
+        empty_ids = list(set(flowveldepth.index) - set(nudge_df.index))
+        empty_df = pd.DataFrame(
+            index=empty_ids, 
+            columns=nudge_df.columns,
+            dtype=float
+        ).fillna(-9999.0)
     
-    nudge_df = pd.concat([nudge_df, empty_df]).loc[flowveldepth.index]
+        nudge_df = pd.concat([nudge_df, empty_df]).loc[flowveldepth.index]
     
     def process_chunk(chunk_start: int, chunk_size: int, file_time: pd.Timestamp) -> None:
         """Process a chunk of data in parallel"""
