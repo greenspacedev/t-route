@@ -648,12 +648,10 @@ def compute_nhd_routing_v02(
                     }
                     heapq.heappush(heap, (-capacity, cluster))
             # save subnetworks_only_ordered_jit and reaches_ordered_bysubntw_clustered in a list
-            # to be passed on to next loop. Create a deep copy of this list to prevent it from being
-            # altered before being returned
+            # to be passed on to next loop (nothing below modifies them)
             subnetwork_list = [subnetworks_only_ordered_jit, reaches_ordered_bysubntw_clustered]
-            subnetwork_list = copy.deepcopy(subnetwork_list)
         else:
-            subnetworks_only_ordered_jit, reaches_ordered_bysubntw_clustered = copy.deepcopy(subnetwork_list)
+            subnetworks_only_ordered_jit, reaches_ordered_bysubntw_clustered = subnetwork_list
         
         if 1 == 1:
             LOG.info("JIT Preprocessing time %s seconds." % (time.time() - start_time))
@@ -673,9 +671,9 @@ def compute_nhd_routing_v02(
                 for cluster, clustered_subns in reaches_ordered_bysubntw_clustered[
                     order
                 ].items():
-                    segs = clustered_subns['segs']
                     offnetwork_upstreams = set(clustered_subns['connecting_nodes'])
-                    segs.extend(offnetwork_upstreams)
+                    # a new list: the stored one is reused by the next loop
+                    segs = clustered_subns['segs'] + list(offnetwork_upstreams)
                     
                     common_segs = list(param_df.index.intersection(segs))
                     wbodies_segs = set(segs).symmetric_difference(common_segs)
