@@ -209,7 +209,10 @@ def main_v04(argv):
             if feather_usgs_df is not None:
                 # column labels are the 5-min observation times; fail loudly if not
                 feather_usgs_df.columns = pd.to_datetime(feather_usgs_df.columns)
-                data_assimilation._usgs_df = feather_usgs_df
+                # each loop gets observations up to its own end only: the kernel never
+                # reads past nts, and every column kept is copied once per cluster
+                loop_end = network.t0 + timedelta(seconds=run_sets[0]["dt"] * run_sets[0]["nts"])
+                data_assimilation._usgs_df = feather_usgs_df.loc[:, feather_usgs_df.columns <= loop_end]
                 streamflow_da["streamflow_nudging"] = True
 
 
@@ -310,7 +313,10 @@ def main_v04(argv):
             # feather DA: the kernel reads observation columns by position from t0,
             # so give the next loop the columns from its own t0 on
             if feather_usgs_df is not None:
-                data_assimilation._usgs_df = feather_usgs_df.loc[:, feather_usgs_df.columns >= network.t0]
+                next_run = run_sets[run_set_iterator + 1]
+                loop_end = network.t0 + timedelta(seconds=next_run["dt"] * next_run["nts"])
+                cols = feather_usgs_df.columns
+                data_assimilation._usgs_df = feather_usgs_df.loc[:, (cols >= network.t0) & (cols <= loop_end)]
 
             # get reservoir DA initial parameters for next loop iteration
             data_assimilation.update_for_next_loop(
