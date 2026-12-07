@@ -217,8 +217,11 @@ def nwm_output_generator(
             [range(nts), ["q", "v", "d"]]
         ).to_flat_index()
 
-        flowveldepth = pd.concat(
-            [pd.DataFrame(r[1], index=r[0], columns=qvd_columns) for r in results],
+        # one frame from the stacked arrays (not thousands of small frames concatenated)
+        flowveldepth = pd.DataFrame(
+            np.concatenate([r[1] for r in results]),
+            index=np.concatenate([r[0] for r in results]),
+            columns=qvd_columns,
             copy=False,
         )
         for i in range(len(results)):

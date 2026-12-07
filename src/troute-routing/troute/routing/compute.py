@@ -41,7 +41,7 @@ def _format_qlat_start_time(qlat_start_time):
 def _build_reach_type_list(reach_list, wbodies_segs):
 
     reach_type_list = [
-                1 if (set(reaches) & wbodies_segs) else 0 for reaches in reach_list
+                0 if wbodies_segs.isdisjoint(reaches) else 1 for reaches in reach_list
             ]
 
     return list(zip(reach_list, reach_type_list))
@@ -131,9 +131,10 @@ def _prep_da_positions_byreach(reach_list, gage_index):
     """
     reach_key = []
     reach_gage = []
+    gages = set(gage_index)  # Index.__contains__ per segment is slow
     for i, r in enumerate(reach_list):
         for s in r:
-            if s in gage_index:
+            if s in gages:
                 reach_key.append(i)
                 reach_gage.append(s)
     gage_reach_i = gage_index.get_indexer(reach_gage)
@@ -568,6 +569,9 @@ def compute_nhd_routing_v02(
             subnetworks_only_ordered_jit = defaultdict(dict)
             subnetworks = defaultdict(dict)
             reaches_ordered_bysubntw = defaultdict(dict)
+            # built once, not once per subnetwork
+            gage_ids = set(usgs_df.index.values) if not usgs_df.empty else set()
+            wbody_ids = set(waterbodies_df.index.values) if not waterbodies_df.empty else set()
             for tw, ordered_network in networks_with_subnetworks_ordered_jit.items():
                 intw = independent_networks[tw]
                 for order, subnet_sets in ordered_network.items():
@@ -578,22 +582,22 @@ def compute_nhd_routing_v02(
                         if not waterbodies_df.empty and not usgs_df.empty:
                             path_func = partial(
                                 nhd_network.split_at_gages_waterbodies_and_junctions,
-                                set(usgs_df.index.values),
-                                set(waterbodies_df.index.values),
+                                gage_ids,
+                                wbody_ids,
                                 subnetworks[subn_tw]
                                 )
 
                         elif waterbodies_df.empty and not usgs_df.empty:
                             path_func = partial(
                                 nhd_network.split_at_gages_and_junctions,
-                                set(usgs_df.index.values),
+                                gage_ids,
                                 subnetworks[subn_tw]
                                 )
 
                         elif not waterbodies_df.empty and usgs_df.empty:
                             path_func = partial(
                                 nhd_network.split_at_waterbodies_and_junctions,
-                                set(waterbodies_df.index.values),
+                                wbody_ids,
                                 subnetworks[subn_tw]
                                 )
 

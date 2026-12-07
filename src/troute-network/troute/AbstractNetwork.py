@@ -179,13 +179,10 @@ class AbstractNetwork(ABC):
         Prepare a new q0 dataframe with initial flow and depth to act as
         a warmstate for the next simulation chunk.
         """
-        self._q0 = pd.concat(
-            [
-                pd.DataFrame(
-                    r[1][:, [-3, -3, -1]], index=r[0], columns=["qu0", "qd0", "h0"]
-                )
-                for r in run_results
-            ],
+        self._q0 = pd.DataFrame(
+            np.concatenate([r[1][:, [-3, -3, -1]] for r in run_results]),
+            index=np.concatenate([r[0] for r in run_results]),
+            columns=["qu0", "qd0", "h0"],
             copy=False,
         )
         return self._q0
