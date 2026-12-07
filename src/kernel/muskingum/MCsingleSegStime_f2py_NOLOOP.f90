@@ -74,6 +74,14 @@ subroutine muskingcungenwm(dt, qup, quc, qdp, ql, dx, bw, tw, twcc,&
         .or. qdp .gt. 0.0_prec .or. qdc .gt. 0.0_prec) then  !only solve if there's water to flux
 110 continue
 
+        !* define before first use: secant2_h reads these on entry
+        Qj_0 = 0.0_prec
+        Qj   = 0.0_prec
+        C1   = 0.0_prec
+        C2   = 0.0_prec
+        C3   = 0.0_prec
+        C4   = 0.0_prec
+
         !Uncomment next two lines for old initialization
         !WPC = 0.0_prec
         !AREAC = 0.0_prec
@@ -204,7 +212,8 @@ subroutine secant2_h(z, bw, bfd, twcc, s0, n, ncc, dt, dx, &
     real(prec), intent(in) :: dt, dx
     real(prec), intent(in) :: qdp, ql, qup, quc
     real(prec), intent(in) :: h
-    real(prec), intent(out) :: Qj, C1, C2, C3, C4, X
+    real(prec), intent(inout) :: Qj, C1, C2, C3, C4
+    real(prec), intent(out) :: X
     integer,    intent(in) :: interval
 
     real(prec) :: twl, AREA, WP, R
