@@ -557,6 +557,19 @@ def compute_nhd_routing_v02(
     if qlats.index.dtype != param_df.index.dtype:
         qlats = qlats.set_axis(qlats.index.astype(param_df.index.dtype), copy=False)
     
+    # A gauged segment starts from its observation at t0: the kernel does that for gauges
+    # inside a cluster. A cluster further down reads the same segment as an off-network
+    # upstream, straight from q0, so set it there too. Without this, results depend on
+    # where the clusters are cut.
+    if not usgs_df.empty:
+        obs_t0 = usgs_df.iloc[:, 0]
+        if not lastobs_df.empty:  # _prep_da_dataframes assimilates only these
+            obs_t0 = obs_t0[obs_t0.index.isin(lastobs_df.index)]
+        obs_t0 = obs_t0.dropna()
+        obs_t0 = obs_t0[obs_t0.index.isin(q0.index)]
+        q0 = q0.copy()
+        q0.loc[obs_t0.index, "qu0"] = obs_t0.to_numpy(dtype=q0["qu0"].dtype)
+
     start_time = time.time()
     compute_func = _compute_func_map[compute_func_name]
     if parallel_compute_method == "by-subnetwork-jit-clustered":
