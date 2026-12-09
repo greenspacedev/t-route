@@ -744,8 +744,13 @@ def write_chrtout(
     
     LOG.debug("Starting the write_chrtout function") 
     
-    # count the number of simulated timesteps
-    nsteps = len(flowveldepth.loc[:,::3].columns)
+    # count the number of simulated timesteps. Columns are labelled (step, variable) with
+    # the step's 0-based index in the loop. Routing may have kept only some steps (always
+    # the last one); then the count is the last step's label + 1 and steps are found by label.
+    step_labels = [c[0] for c in flowveldepth.columns]
+    n_loop_steps = int(max(step_labels)) + 1 if step_labels else 0
+    all_steps = len(step_labels) == 3 * n_loop_steps
+    nsteps = len(flowveldepth.loc[:,::3].columns) if all_steps else n_loop_steps
     
     # determine how many files to write results out to
     nfiles_to_write = int(np.floor(nsteps / qts_subdivisions))
@@ -756,7 +761,17 @@ def write_chrtout(
         LOG.debug("Extracting flow DataFrame on qts_subdivisions from FVD DataFrame")
         start = time.time()
 
-        flow = flowveldepth.loc[:, ::3].iloc[:, qts_subdivisions-1::qts_subdivisions]
+        if all_steps:
+            flow = flowveldepth.loc[:, ::3].iloc[:, qts_subdivisions-1::qts_subdivisions]
+        else:
+            # the steps that end each forcing interval, by label
+            flow_all = flowveldepth.loc[:, ::3]
+            flow_steps = np.array([c[0] for c in flow_all.columns])
+            wanted = np.arange(qts_subdivisions - 1, nsteps, qts_subdivisions)
+            pos = np.searchsorted(flow_steps, wanted)
+            if not (pos < len(flow_steps)).all() or not np.array_equal(flow_steps[pos], wanted):
+                raise ValueError("write_chrtout: results lack steps that end a forcing interval")
+            flow = flow_all.iloc[:, pos]
         
         LOG.debug("Extracting flow DataFrame took %s seconds." % (time.time() - start))
         
@@ -2448,14 +2463,28 @@ def write_flowveldepth(
     nex_id, seg_id = mask_find_seg(mask_list, nexus_dict, poi_crosswalk)
     flowveldepth = updated_flowveldepth(flowveldepth, nex_id, seg_id, mask_list)
 
-    n_timesteps = flowveldepth.shape[1] // 3
+    # Columns are labelled (step, variable) with the step's 0-based index in the loop.
+    # Routing may have kept only some steps (always the last one); then the loop's step
+    # count is the last step's label + 1 and the output steps are found by label.
+    step_labels = [c[0] for c in flowveldepth.columns]
+    n_loop_steps = int(max(step_labels)) + 1 if step_labels else 0
+    all_steps = len(step_labels) == 3 * n_loop_steps
+    n_timesteps = flowveldepth.shape[1] // 3 if all_steps else n_loop_steps
     ts = stream_output_internal_frequency // (dt // 60)
     ind = np.arange(ts-1, n_timesteps, ts)
     timestamps_sec = np.array([(i+1)*dt for i in ind])
     
-    flow = flowveldepth.iloc[:, 0::3].iloc[:, ind]
-    velocity = flowveldepth.iloc[:, 1::3].iloc[:, ind]
-    depth = flowveldepth.iloc[:, 2::3].iloc[:, ind]
+    if all_steps:
+        pos = ind
+    else:
+        col_steps = np.array([c[0] for c in flowveldepth.columns[0::3]])
+        pos = np.searchsorted(col_steps, ind)
+        if not (pos < len(col_steps)).all() or not np.array_equal(col_steps[pos], ind):
+            raise ValueError("write_flowveldepth: results lack steps at the output frequency")
+    
+    flow = flowveldepth.iloc[:, 0::3].iloc[:, pos]
+    velocity = flowveldepth.iloc[:, 1::3].iloc[:, pos]
+    depth = flowveldepth.iloc[:, 2::3].iloc[:, pos]
 
     if np.all(nudge[:, 0] == 0):
         nudge = nudge[:, 1:]
