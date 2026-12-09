@@ -21,7 +21,7 @@ from .preprocess import (
     nwm_forcing_preprocess,
     unpack_nwm_preprocess_data,
 )
-from .output import nwm_output_generator
+from .output import nwm_output_generator, output_steps
 from .log_level_set import log_level_set
 from troute.routing.compute import compute_nhd_routing_v02, compute_diffusive_routing, compute_log_mc, compute_log_diff
 
@@ -229,6 +229,24 @@ def main_v04(argv):
         
         route_start_time = time.time()
 
+        # Results hold flow, velocity and depth for every reach at every 5-min step until the
+        # loop's outputs are written. When the outputs that are on read only some steps
+        # (output_steps), the workers return only those; the rest stays in the workers.
+        # Features that read the full series keep it.
+        if (
+            parallel_compute_method == "by-subnetwork-jit-clustered"
+            and not return_courant
+            and not network.diffusive_network_data
+            and not parity_sets
+        ):
+            keep_steps = output_steps(output_parameters, dt, nts, qts_subdivisions)
+        else:
+            keep_steps = None
+        if keep_steps is not None:
+            LOG.info("keeping %d of %d time steps of the results (outputs on: %s)",
+                     len(keep_steps), nts,
+                     ", ".join(k for k, v in (output_parameters or {}).items() if v) or "none")
+
         run_results = nwm_route(
             network.connections, 
             network.reverse_network, 
@@ -273,7 +291,8 @@ def main_v04(argv):
             network.unrefactored_topobathy_df,
             firstRun,
             logFileName,
-            giuh_node=giuh_node
+            giuh_node=giuh_node,
+            keep_steps=keep_steps,
         )
       
         # returns list, first item is run result, second item is subnetwork items
@@ -355,7 +374,8 @@ def main_v04(argv):
             network.link_lake_crosswalk,
             network.nexus_dict,
             poi_crosswalk, 
-            logFileName            
+            logFileName,
+            kept_steps=keep_steps,
         )
         
 
@@ -1199,7 +1219,8 @@ def nwm_route(
     logFileName='troute_run_log.txt',  
     flowveldepth_interorder={},
     from_files=False,
-    giuh_node = False
+    giuh_node = False,
+    keep_steps = None,
 ):
 
     ################### Main Execution Loop across ordered networks      
@@ -1285,7 +1306,8 @@ def nwm_route(
         subnetwork_list,
         flowveldepth_interorder,
         from_files = from_files,
-        giuh_node = giuh_node
+        giuh_node = giuh_node,
+        keep_steps = None if diffusive_network_data else keep_steps,
     )
     LOG.debug("MC computation complete in %s seconds." % (time.time() - start_time_mc))
     # returns list, first item is run result, second item is subnetwork items

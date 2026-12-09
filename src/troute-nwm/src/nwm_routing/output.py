@@ -114,6 +114,45 @@ def _parquet_output_format_converter(df, start_datetime, dt, configuration, pref
     return timeseries_df
 
 
+# Outputs that read only some time steps of a loop's results (the steps are listed in
+# output_steps). Any other output reads the full series. lastobs_output reads the DA state,
+# not the results.
+_STEP_OUTPUTS = ("lite_restart", "chrtout_output", "lakeout_output", "stream_output", "lastobs_output")
+
+
+def output_steps(output_parameters, dt, nts, qts_subdivisions):
+    '''
+    Time steps of one loop that are read after routing, given the outputs that are on.
+
+    Returns a sorted list of 0-based step indices, or None when every step is read (an
+    output outside _STEP_OUTPUTS is on, or the steps needed cover the whole loop). The last
+    step is always included: it is the next loop's initial state and the lite restart.
+      - chrtout_output, lakeout_output: the steps that end a forcing interval,
+        (step + 1) % qts_subdivisions == 0 (the steps write_chrtout and the LAKEOUT writer
+        select);
+      - stream_output: every ts-th step, ts = stream_output_internal_frequency // (dt // 60)
+        (the steps write_flowveldepth selects).
+    '''
+    if nts < 1:
+        return None
+    op = output_parameters or {}
+    for k, v in op.items():
+        if v and k not in _STEP_OUTPUTS:
+            return None
+    steps = {nts - 1}
+    if op.get("chrtout_output") or op.get("lakeout_output"):
+        steps.update(range(qts_subdivisions - 1, nts, qts_subdivisions))
+    stream_output = op.get("stream_output")
+    if stream_output:
+        ts = stream_output.get("stream_output_internal_frequency", 5) // (dt // 60)
+        if ts < 1:
+            return None
+        steps.update(range(ts - 1, nts, ts))
+    if len(steps) >= nts:
+        return None
+    return sorted(steps)
+
+
 def nwm_output_generator(
     run,
     results,
@@ -134,8 +173,13 @@ def nwm_output_generator(
     link_lake_crosswalk = None,
     nexus_dict = None,
     poi_crosswalk = None,
-    logFileName='NONE' 
+    logFileName='NONE',
+    kept_steps = None,
 ):
+    '''
+    kept_steps: the 0-based steps present in each result's flow-velocity-depth array, when
+    routing returned only some steps (see output_steps); None when it returned every step.
+    '''
   
     dt = run.get("dt")
     nts = run.get("nts")
@@ -213,8 +257,10 @@ def nwm_output_generator(
     if csv_output_folder or parquet_output_folder or rsrto or chrto or chano or test or wbdyo or stream_output:
 
         start = time.time()
+        # column labels are the steps' indices in the loop, also when only some were kept
+        steps = range(nts) if kept_steps is None else kept_steps
         qvd_columns = pd.MultiIndex.from_product(
-            [range(nts), ["q", "v", "d"]]
+            [steps, ["q", "v", "d"]]
         ).to_flat_index()
 
         # one frame from the stacked arrays (not thousands of small frames concatenated)
@@ -231,7 +277,7 @@ def nwm_output_generator(
             
             # create waterbody dataframe for output to netcdf file
             i_columns = pd.MultiIndex.from_product(
-                [range(nts), ["i"]]
+                [steps, ["i"]]
             ).to_flat_index()
 
             wbdy = pd.concat(
@@ -249,15 +295,15 @@ def nwm_output_generator(
                 flow_df = flow_df.rename(index=dict(duplicate_ids_df[['synthetic_ids','lake_id']].values))
                 wbdy = wbdy.rename(index=dict(duplicate_ids_df[['synthetic_ids','lake_id']].values))
 
+            # steps that end a forcing interval, chosen by their labels (the step indices);
+            # the same columns as positions when every step is present
             timestep, variable = zip(*flow_df.columns.tolist())
-            timestep_index = np.where(((np.array(list(set(list(timestep)))) + 1) * dt) % (dt * qts_subdivisions) == 0)
-            ts_set = set(timestep_index[0].tolist())
+            ts_set = {t for t in set(timestep) if ((t + 1) * dt) % (dt * qts_subdivisions) == 0}
             flow_df_col_index = [i for i, e in enumerate(timestep) if e in ts_set]
             flow_df = flow_df.iloc[:,flow_df_col_index]
 
             timestep, variable = zip(*wbdy.columns.tolist())
-            timestep_index = np.where(((np.array(list(set(list(timestep)))) + 1) * dt) % (dt * qts_subdivisions) == 0)
-            ts_set = set(timestep_index[0].tolist())
+            ts_set = {t for t in set(timestep) if ((t + 1) * dt) % (dt * qts_subdivisions) == 0}
             wbdy_col_index = [i for i, e in enumerate(timestep) if e in ts_set]
             i_df = wbdy.iloc[:,wbdy_col_index]
             q_df = flow_df.iloc[:,0::3]
