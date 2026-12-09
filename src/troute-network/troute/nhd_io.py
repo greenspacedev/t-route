@@ -2533,7 +2533,7 @@ def write_flowveldepth(
 
     if stream_output_timediff > 0:
         ts_per_file = stream_output_timediff * 60 // stream_output_internal_frequency
-        num_files = max(1, (flowveldepth.shape[1] // 3 * dt) // (stream_output_timediff * 60 * 60))
+        num_files = max(1, (n_timesteps * dt) // (stream_output_timediff * 60 * 60))
         
         if cpu_pool > 1 and num_files > 1:
             chunks = [(i * ts_per_file, ts_per_file, 

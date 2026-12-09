@@ -144,6 +144,8 @@ def output_steps(output_parameters, dt, nts, qts_subdivisions):
         steps.update(range(qts_subdivisions - 1, nts, qts_subdivisions))
     stream_output = op.get("stream_output")
     if stream_output:
+        if dt // 60 < 1:
+            return None
         ts = stream_output.get("stream_output_internal_frequency", 5) // (dt // 60)
         if ts < 1:
             return None
