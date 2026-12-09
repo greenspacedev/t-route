@@ -27,6 +27,38 @@ _compute_func_map = defaultdict(
 )
 
 
+def _keep_steps(result, keep_steps, full_ids):
+    """Shrink one kernel result to the time steps that are read after the loop.
+
+    result: the tuple returned by compute_network_structured. Element 1 (flow, velocity and
+    depth, rows x nts*3) and element 6 (reservoir inflow, rows x nts) keep only the columns of
+    the steps in keep_steps (sorted 0-based step indices, the last step included). Values are
+    copied, not changed. The full series of the rows in full_ids (the subnetwork tailwaters a
+    downstream cluster starts from) is kept in an extra element 10, {id: flat nts*3 row}.
+    """
+    ids, fvd, upstream = result[0], result[1], result[6]
+    nts = fvd.shape[1] // 3
+    full = {}
+    if len(full_ids):
+        pos = {int(i): p for p, i in enumerate(ids)}
+        for i in full_ids:
+            p = pos.get(int(i))
+            if p is not None:
+                full[i] = fvd[p].copy()
+    steps = np.asarray(keep_steps, dtype=np.intp)
+    cols = (steps[:, None] * 3 + np.arange(3)).ravel()
+    fvd_kept = np.ascontiguousarray(fvd[:, cols])
+    if isinstance(upstream, np.ndarray) and upstream.ndim == 2 and upstream.shape[1] == nts:
+        upstream = np.ascontiguousarray(upstream[:, steps])
+    return tuple(result[:1]) + (fvd_kept,) + tuple(result[2:6]) + (upstream,) + tuple(result[7:]) + (full,)
+
+
+def _compute_kept_steps(keep_steps, full_ids, compute_func, *args, **kwargs):
+    """Run compute_func in a worker and return only the steps that are read after the loop,
+    so the full series never leaves the worker (see _keep_steps)."""
+    return _keep_steps(compute_func(*args, **kwargs), keep_steps, full_ids)
+
+
 def _format_qlat_start_time(qlat_start_time):
     if not isinstance(qlat_start_time,datetime):
         try:
@@ -545,7 +577,16 @@ def compute_nhd_routing_v02(
     flowveldepth_interorder = {},
     from_files = True,
     giuh_node = False,
+    keep_steps = None,
 ):
+    """Route the network for one loop (nts steps of dt seconds from t0).
+
+    keep_steps: None (default) returns every time step. Otherwise a sorted sequence of 0-based
+    step indices that includes the last step (nts - 1); the clustered method then returns only
+    those steps in each result's elements 1 and 6, and the caller must label the columns with
+    them. Routing itself is unchanged: every step is still computed, and downstream clusters
+    still receive the full series of their upstream boundaries. Other methods ignore it.
+    """
 
     da_decay_coefficient = da_parameter_dict.get("da_decay_coefficient", 0)
     param_df["dt"] = dt
@@ -678,6 +719,17 @@ def compute_nhd_routing_v02(
             LOG.info("starting Parallel JIT calculation")
 
         start_para_time = time.time()
+        # Only the steps the caller reads are sent back from the workers (see _keep_steps).
+        thin = keep_steps is not None and len(keep_steps) < nts
+        if thin:
+            keep_steps = np.asarray(keep_steps, dtype=np.intp)
+            if (
+                keep_steps.ndim != 1
+                or keep_steps[-1] != nts - 1
+                or keep_steps[0] < 0
+                or np.any(np.diff(keep_steps) <= 0)
+            ):
+                raise ValueError("keep_steps must be sorted, unique, within the loop and end with its last step")
         # select the kernel's columns once: param_df.loc[segs, columns] inside the cluster
         # loop copies whole columns (all reaches) for every cluster
         param_df_cols = param_df[["dt", "bw", "tw", "twcc", "dx", "n", "ncc", "cs", "s0", "alt"]]
@@ -812,8 +864,19 @@ def compute_nhd_routing_v02(
                     
                         # results_subn[order].append(
                         #     compute_func(
+                        if thin:
+                            # the full series stays in the worker except at this
+                            # cluster's tailwaters, which downstream clusters start from
+                            job = delayed(partial(
+                                _compute_kept_steps,
+                                keep_steps,
+                                list(clustered_subns["tw"]) if order > 0 else [],
+                                compute_func,
+                            ))
+                        else:
+                            job = delayed(compute_func)
                         yield (
-                            delayed(compute_func)(
+                            job(
                                 nts,
                                 dt,
                                 qts_subdivisions,
@@ -902,6 +965,11 @@ def compute_nhd_routing_v02(
                             # TODO: I think there are a number of ways we could remove the sorting step
                             #       -- the binary search could be replaced with an index based on the known topology
                             flowveldepth_interorder[subn_tw] = {}
+                            if thin:
+                                flowveldepth_interorder[subn_tw]["results"] = results_subn[
+                                    order
+                                ][ci][10][subn_tw]
+                                continue
                             subn_tw_sortposition = (
                                 results_subn[order][ci][0].tolist().index(subn_tw)
                             )
