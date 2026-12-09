@@ -264,14 +264,26 @@ def nwm_output_generator(
         ).to_flat_index()
 
         # one frame from the stacked arrays (not thousands of small frames concatenated)
+        # Fill the table job by job and drop each job's array as soon as it is copied, so the
+        # results and the table are not both held whole (np.concatenate held both: twice
+        # the results' size at once). Same values, rows and dtype as np.concatenate.
+        values = np.empty(
+            (sum(len(r[1]) for r in results), len(qvd_columns)),
+            dtype=np.result_type(*[r[1] for r in results]),
+        )
+        row = 0
+        for i in range(len(results)):
+            n = len(results[i][1])
+            values[row:row + n] = results[i][1]
+            row += n
+            results[i][1] = None
         flowveldepth = pd.DataFrame(
-            np.concatenate([r[1] for r in results]),
+            values,
             index=np.concatenate([r[0] for r in results]),
             columns=qvd_columns,
             copy=False,
         )
-        for i in range(len(results)):
-            results[i][1] = None
+        del values
 
         if wbdyo and not waterbodies_df.empty:
             
