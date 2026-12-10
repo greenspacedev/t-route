@@ -551,22 +551,6 @@ def compute_nhd_routing_v02(
     param_df["dt"] = dt
     param_df = param_df.astype("float32")
 
-    # The clustered branch selects rows with lists of Python ints, i.e. int64 keys. Without a
-    # domain mask, param_df's index keeps the RouteLink's int32 `link` dtype, and every
-    # per-cluster param_df.index.intersection(segs) and param_df_cols.loc[ids] then casts the
-    # whole index to int64 and rebuilds its hash table: about 0.15 s and 0.28 s per cluster
-    # for CONUS (2.78 M links), 273 clusters a loop. param_df is a fresh copy here, so give it
-    # int64 ids once per call; the qlats cast below follows it, and q0 (int32 in a cold start)
-    # gets the same cast. Same ids, same rows, same order; nothing is kept between calls.
-    if (
-        parallel_compute_method == "by-subnetwork-jit-clustered"
-        and param_df.index.dtype.kind in "iu"
-        and param_df.index.dtype.itemsize < 8
-    ):
-        param_df.index = param_df.index.astype("int64")
-        if q0.index.dtype.kind in "iu" and q0.index.dtype.itemsize < 8:
-            q0 = q0.set_axis(q0.index.astype("int64"), copy=False)
-
     # qlats' ids come from the forcing files as int32 while param_df's are int64. With
     # unequal types, every per-subnetwork qlats.loc below converts and re-hashes all ids
     # (~150 ms for CONUS, thousands of times a loop). Same rows, same order, one cast.
