@@ -558,11 +558,8 @@ def compute_nhd_routing_v02(
     # for CONUS (2.78 M links), 273 clusters a loop. param_df is a fresh copy here, so give it
     # int64 ids once per call; the qlats cast below follows it, and q0 (int32 in a cold start)
     # gets the same cast. Same ids, same rows, same order; nothing is kept between calls.
-    if (
-        parallel_compute_method == "by-subnetwork-jit-clustered"
-        and param_df.index.dtype.kind in "iu"
-        and param_df.index.dtype.itemsize < 8
-    ):
+    # x125: the int64 cast for every compute method, not only the clustered one
+    if param_df.index.dtype.kind in "iu" and param_df.index.dtype.itemsize < 8:
         param_df.index = param_df.index.astype("int64")
         if q0.index.dtype.kind in "iu" and q0.index.dtype.itemsize < 8:
             q0 = q0.set_axis(q0.index.astype("int64"), copy=False)
@@ -573,6 +570,10 @@ def compute_nhd_routing_v02(
     if qlats.index.dtype != param_df.index.dtype:
         qlats = qlats.set_axis(qlats.index.astype(param_df.index.dtype), copy=False)
     
+    # x125: select the kernel's columns once for the per-job methods too
+    if parallel_compute_method in ("by-subnetwork-jit", "by-network"):
+        param_df_cols = param_df[["dt", "bw", "tw", "twcc", "dx", "n", "ncc", "cs", "s0", "alt"]]
+
     start_time = time.time()
     compute_func = _compute_func_map[compute_func_name]
     if parallel_compute_method == "by-subnetwork-jit-clustered":
@@ -1030,10 +1031,7 @@ def compute_nhd_routing_v02(
                         lake_segs = []
                         waterbodies_df_sub = pd.DataFrame()
                     
-                    param_df_sub = param_df.loc[
-                        common_segs,
-                        ["dt", "bw", "tw", "twcc", "dx", "n", "ncc", "cs", "s0", "alt"],
-                    ].sort_index()
+                    param_df_sub = param_df_cols.loc[common_segs].sort_index()
                     
                     param_df_sub_super = param_df_sub.reindex(
                         param_df_sub.index.tolist() + lake_segs
@@ -1263,10 +1261,7 @@ def compute_nhd_routing_v02(
                     lake_segs = []
                     waterbodies_df_sub = pd.DataFrame()
 
-                param_df_sub = param_df.loc[
-                    common_segs,
-                    ["dt", "bw", "tw", "twcc", "dx", "n", "ncc", "cs", "s0", "alt"],
-                ].sort_index()
+                param_df_sub = param_df_cols.loc[common_segs].sort_index()
 
                 reaches_list_with_type = _build_reach_type_list(reach_list, wbodies_segs)
 
