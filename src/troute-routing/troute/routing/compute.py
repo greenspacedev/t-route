@@ -625,48 +625,29 @@ def compute_nhd_routing_v02(
                         ] = nhd_network.dfs_decomposition(subnetworks[subn_tw], path_func)
             
 
-            bin_threshold = 1.1  
+            # x126: the clustering rule from before CIROH-UA PR #26
+            cluster_threshold = 0.65
             reaches_ordered_bysubntw_clustered = defaultdict(dict)
             for order in subnetworks_only_ordered_jit:
-            # storing -capcaity as python only has min_heap and we want max_heap
-                heap = []
                 reaches_ordered_bysubntw_clustered[order] = defaultdict(dict)
 
-                cluster_counter = 0
+                def new_cluster():
+                    return {"segs": [], "upstreams": {}, "tw": [], "subn_reach_list": [], "connecting_nodes": []}
 
+                cluster = 0
+                reaches_ordered_bysubntw_clustered[order][cluster] = new_cluster()
                 for twi, (subn_tw, subn_reach_list) in enumerate(
                     reaches_ordered_bysubntw[order].items(), 1
                 ):
-                    segs = list(chain.from_iterable(subn_reach_list))    
-                    segs_len = len(segs)
-                    # try to assign to best-fit cluster (with max remaining capacity)
-                    if heap:
-                        remaining_cap, cluster = heap[0]
-                        remaining_cap = -remaining_cap  # restore positive capacity
-                        if segs_len <= remaining_cap:
-                            c = reaches_ordered_bysubntw_clustered[order][cluster]
-                            c["segs"].extend(segs)
-                            c["upstreams"].update(subnetworks[subn_tw])
-                            c["tw"].append(subn_tw)
-                            c["subn_reach_list"].extend(subn_reach_list)
-                            c["connecting_nodes"].extend(list(subnetworks_only_ordered_jit[order][subn_tw]["connecting_nodes"]))
-
-                            new_remaining = remaining_cap - segs_len
-                            heapq.heapreplace(heap, (-new_remaining, cluster))
-                            continue
-
-                    # create a cluster when no cluster can fit or initiate the heap when heap is empty
-                    cluster = cluster_counter
-                    cluster_counter += 1
-                    capacity = (bin_threshold * subnetwork_target_size) - segs_len
-                    reaches_ordered_bysubntw_clustered[order][cluster] = {
-                        "segs": segs.copy(),
-                        "upstreams": dict(subnetworks[subn_tw]),
-                        "tw": [subn_tw],
-                        "subn_reach_list": list(subn_reach_list),
-                        "connecting_nodes": list(subnetworks_only_ordered_jit[order][subn_tw]["connecting_nodes"])
-                    }
-                    heapq.heappush(heap, (-capacity, cluster))
+                    c = reaches_ordered_bysubntw_clustered[order][cluster]
+                    c["segs"].extend(chain.from_iterable(subn_reach_list))
+                    c["upstreams"].update(subnetworks[subn_tw])
+                    c["tw"].append(subn_tw)
+                    c["subn_reach_list"].extend(subn_reach_list)
+                    c["connecting_nodes"].extend(list(subnetworks_only_ordered_jit[order][subn_tw]["connecting_nodes"]))
+                    if len(c["segs"]) >= cluster_threshold * subnetwork_target_size and twi < len(reaches_ordered_bysubntw[order]):
+                        cluster += 1
+                        reaches_ordered_bysubntw_clustered[order][cluster] = new_cluster()
             # save subnetworks_only_ordered_jit and reaches_ordered_bysubntw_clustered in a list
             # to be passed on to next loop (nothing below modifies them)
             subnetwork_list = [subnetworks_only_ordered_jit, reaches_ordered_bysubntw_clustered]
